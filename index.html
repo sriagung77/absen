@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="id" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Presensi SMKN 8 Purworejo</title>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    .gradient-bg {
+      background: linear-gradient(135deg, #1e40af 0%, #7c3aed 50%, #059669 100%);
+    }
+
+    .animated-gradient {
+      background: linear-gradient(270deg, #ff0080, #ff8c00, #40e0d0, #ff0080, #7928ca, #ff0080);
+      background-size: 400% 400%;
+      animation: gradientShift 3s ease infinite;
+    }
+    
+    @keyframes gradientShift {
+      0% { background-position: 0% 50%; }
+      25% { background-position: 50% 50%; }
+      50% { background-position: 100% 50%; }
+      75% { background-position: 50% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    
+    .card-hover {
+      transition: all 0.3s ease;
+    }
+    
+    .card-hover:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.15);
+    }
+    
+    .status-btn {
+      transition: all 0.2s ease;
+    }
+    
+    .status-btn:active {
+      transform: scale(0.95);
+    }
+    
+    .fade-in {
+      animation: fadeIn 0.5s ease-in;
+    }
+    
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .bounce-in {
+      animation: bounceIn 0.6s ease-out;
+    }
+
+    @keyframes bounceIn {
+      0% { transform: scale(0.3); opacity: 0; }
+      50% { transform: scale(1.05); }
+      70% { transform: scale(0.9); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .float-animation {
+      animation: float 3s ease-in-out infinite;
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-20px); }
+    }
+
+    .modal-overlay {
+      background: rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(4px);
+    }
+
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printArea, #printArea * {
+        visibility: visible;
+      }
+      #printArea {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .page-break {
+        page-break-after: always;
+        break-after: page;
+      }
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full bg-gray-50">
+  <div id="app" class="h-full w-full overflow-auto"></div>
+  <script>
+    const SUBJECTS = ['KIK', 'DDO3/GTO', 'SASSIS'];
+    const CLASSES = ['X TSMA', 'X TSMB', 'XI TSMA', 'XI TSMB', 'XII TSMA', 'XII TSMB'];
+
+    const defaultConfig = {
+      primary_color: "#1e40af",
+      secondary_color: "#059669",
+      surface_color: "#ffffff",
+      text_color: "#1a202c",
+      accent_color: "#7c3aed",
+      font_family: "sans-serif",
+      font_size: 16,
+      school_name: "SMKN 8 Purworejo",
+      department_name: "Teknik Sepeda Motor",
+      teacher_kik: "Nama Guru KIK",
+      teacher_ddo3_gto: "Nama Guru DDO3/GTO",
+      teacher_sassis: "Nama Guru SASSIS"
+    };
+
+    let currentView = 'login';
+    let isLoggedIn = false;
+    let selectedSubject = 'KIK';
+    let selectedClass = 'X TSMA';
+    let attendanceData = [];
+    let isSaving = false;
+
+    const dataHandler = {
+      onDataChanged(data) {
+        attendanceData = data;
+        render();
+      }
+    };
+
+    async function init() {
+      const result = await window.dataSdk.init(dataHandler);
+      if (!result.isOk) {
+        console.error("Failed to initialize data SDK");
+      }
+    }
+
+    function handleLogin(event) {
+      event.preventDefault();
+      const studentName = document.getElementById('studentName').value.trim();
+      const studentClass = document.getElementById('studentClass').value;
+
+      if (studentName && studentClass) {
+        isLoggedIn = true;
+        currentView = 'dashboard';
+        render();
+      } else {
+        showToast('Mohon isi nama dan kelas!', 'error');
+      }
+    }
+
+    function logout() {
+      isLoggedIn = false;
+      currentView = 'login';
+      render();
+    }
+
+    function showToast(message, type) {
+      const toast = document.createElement('div');
+      toast.className = `fixed top-4 right-4 px-6 py-3 rounded-lg shadow-lg text-white z-50 ${type === 'success' ? 'bg-green-500' : 'bg-red-500'}`;
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    async function handleAddStudent(event) {
+      event.preventDefault();
+      if (isSaving) return;
+
+      if (attendanceData.length >= 999) {
+        showToast('Batas maksimum 999 data tercapai!', 'error');
+        return;
+      }
+
+      const name = document.getElementById('studentName').value;
+      const number = document.getElementById('studentNumber').value;
+      const className = document.getElementById('studentClass').value;
+      const subject = document.getElementById('studentSubject').value;
+      const date = document.getElementById('studentDate').value;
+      const status = document.getElementById('studentStatus').value;
+
+      const now = new Date();
+      const timeString = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      const currentMonth = now.getMonth();
+      const semester = currentMonth >= 0 && currentMonth <= 5 ? 2 : 1;
+
+      isSaving = true;
+      const result = await window.dataSdk.create({
+        student_name: name,
+        student_number: number,
+        class_name: className,
+        subject: subject,
+        date: date,
+        time: timeString,
+        status: status,
+        semester: semester
+      });
+      isSaving = false;
+
+      if (!result.isOk) {
+        showToast('Gagal menambahkan data presensi!', 'error');
+      } else {
+        showToast('Data presensi berhasil ditambahkan!', 'success');
+        document.getElementById('addStudentForm').reset();
+        closeAddModal();
+      }
+    }
+
+    function openAddModal() {
+      document.getElementById('addModal').classList.remove('hidden');
+    }
+
+    function closeAddModal() {
+      document.getElementById('addModal').classList.add('hidden');
+    }
+
+    function getStats() {
+      return {
+        total: attendanceData.length,
+        hadir: attendanceData.filter(r => r.status === 'Hadir').length,
+        izin: attendanceData.filter(r => r.status === 'Izin').length,
+        sakit: attendanceData.filter(r => r.status === 'Sakit').length,
+        alpha: attendanceData.filter(r => r.status === 'Alpha').length
+      };
+    }
+
+    function getStatsBySubject(subject) {
+      const filtered = attendanceData.filter(r => r.subject === subject);
+      return {
+        total: filtered.length,
+        hadir: filtered.filter(r => r.status === 'Hadir').length,
+        izin: filtered.filter(r => r.status === 'Izin').length,
+        sakit: filtered.filter(r => r.status === 'Sakit').length,
+        alpha: filtered.filter(r => r.status === 'Alpha').length
+      };
+    }
+
+    function getStatsByClass(className) {
+      const filtered = attendanceData.filter(r => r.class_name === className);
+      return {
+        total: filtered.length,
+        hadir: filtered.filter(r => r.status === 'Hadir').length,
+        izin: filtered.filter(r => r.status === 'Izin').length,
+        sakit: filtered.filter(r => r.status === 'Sakit').length,
+        alpha: filtered.filter(r => r.status === 'Alpha').length
+      };
+    }
+
+    function getRekapData() {
+      const rekap = {};
+      
+      attendanceData.forEach(record => {
+        const key = `${record.student_name}_${record.class_name}`;
+        if (!rekap[key]) {
+          rekap[key] = {
+            name: record.student_name,
+            number: record.student_number,
+            class: record.class_name,
+            hadir: 0,
+            izin: 0,
+            sakit: 0,
+            alpha: 0,
+            total: 0
+          };
+        }
+        rekap[key][record.status.toLowerCase()]++;
+        rekap[key].total++;
+      });
+
+      return Object.values(rekap);
+    }
+
+    function showRekap() {
+      currentView = 'rekap';
+      render();
+    }
+
+    function printRekap() {
+      window.print();
+    }
+
+    function renderLogin() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+
+      return `
+        <div class="h-full w-full animated-gradient flex items-center justify-center p-4">
+          <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md bounce-in">
+            <div class="text-center mb-8">
+              <div class="text-6xl mb-4 float-animation">🎓</div>
+              <h1 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: ${config.primary_color || defaultConfig.primary_color};">${config.school_name || defaultConfig.school_name}</h1>
+              <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; color: #6b7280; margin-top: 8px;">${config.department_name || defaultConfig.department_name}</p>
+              <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: #9ca3af; margin-top: 4px;">Sistem Presensi Digital</p>
+            </div>
+
+            <form onsubmit="handleLogin(event)" class="space-y-4">
+              <div>
+                <label for="studentName" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Nama Siswa</label>
+                <input type="text" id="studentName" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;" placeholder="Masukkan nama lengkap">
+              </div>
+
+              <div>
+                <label for="studentClass" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Kelas</label>
+                <select id="studentClass" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;">
+                  <option value="">-- Pilih Kelas --</option>
+                  ${CLASSES.map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+
+              <button type="submit" style="background: linear-gradient(135deg, #ff0080, #7928ca); font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px; width: 100%; padding: 14px; color: white; font-weight: bold; border-radius: 8px; margin-top: 24px;" class="hover:opacity-90 transition">
+                🚀 Masuk Sistem
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboard() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const stats = getStats();
+
+      return `
+        <div class="animated-gradient min-h-64 p-6 text-white">
+          <div class="max-w-7xl mx-auto">
+            <div class="flex items-center justify-between mb-6">
+              <div class="fade-in">
+                <h1 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 2}px; font-weight: bold;">${config.school_name || defaultConfig.school_name}</h1>
+                <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; opacity: 0.9;">${config.department_name || defaultConfig.department_name}</p>
+              </div>
+              <button onclick="logout()" class="bg-white bg-opacity-20 hover:bg-opacity-30 px-6 py-2 rounded-lg transition hover:scale-110">
+                <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px;">🚪 Logout</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 -mt-8">
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+            <div class="bg-white rounded-xl p-4 shadow-lg card-hover">
+              <div class="text-center">
+                <div class="text-4xl mb-2">📊</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: ${config.primary_color || defaultConfig.primary_color};">${stats.total}</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: ${config.text_color || defaultConfig.text_color};">Total Data</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-xl p-4 shadow-lg card-hover">
+              <div class="text-center">
+                <div class="text-4xl mb-2">✅</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: #10b981;">${stats.hadir}</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: ${config.text_color || defaultConfig.text_color};">Hadir</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-xl p-4 shadow-lg card-hover">
+              <div class="text-center">
+                <div class="text-4xl mb-2">📝</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: #3b82f6;">${stats.izin}</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: ${config.text_color || defaultConfig.text_color};">Izin</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-xl p-4 shadow-lg card-hover">
+              <div class="text-center">
+                <div class="text-4xl mb-2">🤒</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: #f59e0b;">${stats.sakit}</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: ${config.text_color || defaultConfig.text_color};">Sakit</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-xl p-4 shadow-lg card-hover">
+              <div class="text-center">
+                <div class="text-4xl mb-2">❌</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold; color: #ef4444;">${stats.alpha}</div>
+                <div style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: ${config.text_color || defaultConfig.text_color};">Alpha</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 mb-6">
+            <button onclick="openAddModal()" style="background: ${config.secondary_color || defaultConfig.secondary_color}; font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px;" class="w-full text-white px-8 py-6 rounded-xl font-bold hover:opacity-90 transition shadow-lg">
+              ➕ Tambah Data Presensi
+            </button>
+
+            <button onclick="showRekap()" style="background: ${config.accent_color || defaultConfig.accent_color}; font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px;" class="w-full text-white px-8 py-6 rounded-xl font-bold hover:opacity-90 transition shadow-lg">
+              📋 Lihat Rekap Absensi
+            </button>
+          </div>
+
+          <div class="bg-white rounded-xl p-6 shadow-lg mb-6">
+            <h2 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.5}px; font-weight: bold; color: ${config.text_color || defaultConfig.text_color}; margin-bottom: 16px;">📚 Rekap Per Mata Pelajaran</h2>
+            <div class="grid md:grid-cols-3 gap-4">
+              ${SUBJECTS.map(subject => {
+                const subStats = getStatsBySubject(subject);
+                return `
+                  <div class="border-2 rounded-lg p-4 hover:border-blue-500 transition">
+                    <h3 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px; font-weight: bold; color: ${config.primary_color || defaultConfig.primary_color}; margin-bottom: 12px;">${subject}</h3>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #6b7280;">Total: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${subStats.total}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #10b981;">Hadir: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${subStats.hadir}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #3b82f6;">Izin: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${subStats.izin}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #f59e0b;">Sakit: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${subStats.sakit}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #ef4444;">Alpha: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${subStats.alpha}</span>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl p-6 shadow-lg mb-6">
+            <h2 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.5}px; font-weight: bold; color: ${config.text_color || defaultConfig.text_color}; margin-bottom: 16px;">🎓 Rekap Per Kelas</h2>
+            <div class="grid md:grid-cols-3 gap-4">
+              ${CLASSES.map(className => {
+                const classStats = getStatsByClass(className);
+                return `
+                  <div class="border-2 rounded-lg p-4 hover:border-purple-500 transition">
+                    <h3 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px; font-weight: bold; color: ${config.accent_color || defaultConfig.accent_color}; margin-bottom: 12px;">${className}</h3>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #6b7280;">Total: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${classStats.total}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #10b981;">Hadir: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${classStats.hadir}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #3b82f6;">Izin: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${classStats.izin}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #f59e0b;">Sakit: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${classStats.sakit}</span>
+                      </div>
+                      <div>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #ef4444;">Alpha: </span>
+                        <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; font-weight: 600;">${classStats.alpha}</span>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+
+        ${renderAddModal()}
+      `;
+    }
+
+    function renderAddModal() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const today = new Date().toISOString().split('T')[0];
+
+      return `
+        <div id="addModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div class="modal-overlay absolute inset-0" onclick="closeAddModal()"></div>
+          <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-2xl relative z-10 max-h-screen overflow-y-auto">
+            <div class="flex items-center justify-between mb-6">
+              <h2 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.5}px; font-weight: bold; color: ${config.primary_color || defaultConfig.primary_color};">➕ Tambah Data Presensi</h2>
+              <button onclick="closeAddModal()" class="text-gray-500 hover:text-gray-700 text-3xl">&times;</button>
+            </div>
+
+            <form id="addStudentForm" onsubmit="handleAddStudent(event)" class="space-y-4">
+              <div>
+                <label for="studentName" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Nama Siswa</label>
+                <input type="text" id="studentName" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;" placeholder="Masukkan nama lengkap">
+              </div>
+
+              <div>
+                <label for="studentNumber" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Nomor Induk/Absen</label>
+                <input type="text" id="studentNumber" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;" placeholder="Contoh: 12345">
+              </div>
+
+              <div>
+                <label for="studentClass" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Kelas</label>
+                <select id="studentClass" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;">
+                  ${CLASSES.map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+
+              <div>
+                <label for="studentSubject" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Mata Pelajaran</label>
+                <select id="studentSubject" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;">
+                  ${SUBJECTS.map(s => `<option value="${s}">${s}</option>`).join('')}
+                </select>
+              </div>
+
+              <div>
+                <label for="studentDate" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Tanggal</label>
+                <input type="date" id="studentDate" required value="${today}" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;">
+              </div>
+
+              <div>
+                <label for="studentStatus" style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; color: ${config.text_color || defaultConfig.text_color}; display: block; margin-bottom: 8px; font-weight: 600;">Status Kehadiran</label>
+                <select id="studentStatus" required style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; width: 100%; padding: 12px; border: 2px solid #e5e7eb; border-radius: 8px;">
+                  <option value="Hadir">✅ Hadir</option>
+                  <option value="Izin">📝 Izin</option>
+                  <option value="Sakit">🤒 Sakit</option>
+                  <option value="Alpha">❌ Alpha</option>
+                </select>
+              </div>
+
+              <button type="submit" style="background: ${config.secondary_color || defaultConfig.secondary_color}; font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px; width: 100%; padding: 14px; color: white; font-weight: bold; border-radius: 8px; margin-top: 24px;" class="hover:opacity-90 transition" ${isSaving ? 'disabled' : ''}>
+                ${isSaving ? '⏳ Menyimpan...' : '💾 Simpan Data'}
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function getRekapByFilters() {
+      const grouped = {};
+      
+      attendanceData.forEach(record => {
+        const classKey = record.class_name;
+        const subjectKey = record.subject;
+        const semesterKey = record.semester;
+        const studentKey = record.student_name;
+        
+        if (!grouped[classKey]) grouped[classKey] = {};
+        if (!grouped[classKey][subjectKey]) grouped[classKey][subjectKey] = {};
+        if (!grouped[classKey][subjectKey][semesterKey]) grouped[classKey][subjectKey][semesterKey] = {};
+        
+        if (!grouped[classKey][subjectKey][semesterKey][studentKey]) {
+          grouped[classKey][subjectKey][semesterKey][studentKey] = {
+            name: record.student_name,
+            number: record.student_number,
+            hadir: 0,
+            izin: 0,
+            sakit: 0,
+            alpha: 0,
+            total: 0
+          };
+        }
+        
+        grouped[classKey][subjectKey][semesterKey][studentKey][record.status.toLowerCase()]++;
+        grouped[classKey][subjectKey][semesterKey][studentKey].total++;
+      });
+      
+      return grouped;
+    }
+
+    function renderRekap() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const groupedData = getRekapByFilters();
+
+      let content = '';
+      
+      if (Object.keys(groupedData).length === 0) {
+        content = `
+          <div class="text-center py-12">
+            <div class="text-6xl mb-4">📝</div>
+            <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.1}px; color: #6b7280;">Belum ada data presensi</p>
+          </div>
+        `;
+      } else {
+        Object.keys(groupedData).sort().forEach(className => {
+          Object.keys(groupedData[className]).sort().forEach(subject => {
+            Object.keys(groupedData[className][subject]).sort().forEach(semester => {
+              const students = Object.values(groupedData[className][subject][semester]);
+              const teacherName = config[`teacher_${subject.toLowerCase().replace('/', '_')}`] || defaultConfig[`teacher_${subject.toLowerCase().replace('/', '_')}`] || '-';
+              
+              content += `
+                <div class="mb-12 page-break">
+                  <div class="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-6 rounded-t-xl">
+                    <div class="flex justify-between items-center">
+                      <div>
+                        <h2 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.5}px; font-weight: bold;">Kelas: ${className}</h2>
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; margin-top: 4px;">Mata Pelajaran: ${subject}</p>
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; margin-top: 4px;">Guru: ${teacherName}</p>
+                      </div>
+                      <div class="text-right">
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.2}px; font-weight: bold;">Semester ${semester}</p>
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; margin-top: 4px;">${students.length} Siswa</p>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div class="bg-white rounded-b-xl shadow-lg overflow-hidden">
+                    <table class="w-full border-collapse" style="font-family: ${customFont}, sans-serif;">
+                      <thead>
+                        <tr style="background: #f3f4f6;">
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: left; color: #374151; border: 1px solid #e5e7eb;">No</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: left; color: #374151; border: 1px solid #e5e7eb;">NIS/Absen</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: left; color: #374151; border: 1px solid #e5e7eb;">Nama Siswa</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: center; color: #374151; border: 1px solid #e5e7eb;">Hadir</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: center; color: #374151; border: 1px solid #e5e7eb;">Izin</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: center; color: #374151; border: 1px solid #e5e7eb;">Sakit</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: center; color: #374151; border: 1px solid #e5e7eb;">Alpha</th>
+                          <th style="font-size: ${baseSize * 0.9}px; padding: 12px; text-align: center; color: #374151; border: 1px solid #e5e7eb;">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${students.map((student, index) => `
+                          <tr style="background: ${index % 2 === 0 ? '#ffffff' : '#f9fafb'};">
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; border: 1px solid #e5e7eb;">${index + 1}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; border: 1px solid #e5e7eb;">${student.number}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; font-weight: 600; border: 1px solid #e5e7eb;">${student.name}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; text-align: center; color: #10b981; font-weight: bold; border: 1px solid #e5e7eb;">${student.hadir}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; text-align: center; color: #3b82f6; font-weight: bold; border: 1px solid #e5e7eb;">${student.izin}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; text-align: center; color: #f59e0b; font-weight: bold; border: 1px solid #e5e7eb;">${student.sakit}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; text-align: center; color: #ef4444; font-weight: bold; border: 1px solid #e5e7eb;">${student.alpha}</td>
+                            <td style="font-size: ${baseSize * 0.85}px; padding: 10px; text-align: center; font-weight: bold; border: 1px solid #e5e7eb;">${student.total}</td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                    
+                    <div class="p-6 bg-gray-50 border-t-2 flex justify-between items-end">
+                      <div>
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #6b7280;">Dicetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                      </div>
+                      <div class="text-center">
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; color: #6b7280; margin-bottom: 50px;">Guru Mata Pelajaran,</p>
+                        <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.9}px; font-weight: bold; color: ${config.text_color || defaultConfig.text_color};">${teacherName}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            });
+          });
+        });
+      }
+
+      return `
+        <div class="no-print animated-gradient min-h-40 p-6 text-white">
+          <div class="max-w-7xl mx-auto">
+            <button onclick="backToDashboard()" class="mb-4 flex items-center hover:opacity-80 transition hover:scale-105">
+              <span style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px;">← Kembali ke Dashboard</span>
+            </button>
+            <div class="flex items-center justify-between">
+              <div>
+                <h1 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.75}px; font-weight: bold;">📋 Rekap Presensi Lengkap</h1>
+                <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize}px; opacity: 0.9;">${config.school_name || defaultConfig.school_name} - ${config.department_name || defaultConfig.department_name}</p>
+                <p style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 0.85}px; opacity: 0.8; margin-top: 4px;">Dikelompokkan per Kelas, Mapel & Semester</p>
+              </div>
+              <button onclick="printRekap()" style="background: white; color: #1e40af; font-family: ${customFont}, sans-serif; font-size: ${baseSize}px;" class="px-6 py-3 rounded-lg font-bold hover:opacity-90 transition hover:scale-105">
+                🖨️ Cetak Semua
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="printArea" class="max-w-7xl mx-auto px-4 py-8">
+          <div class="text-center mb-8 no-print">
+            <h2 style="font-family: ${customFont}, sans-serif; font-size: ${baseSize * 1.3}px; font-weight: bold; color: ${config.text_color || defaultConfig.text_color};">Tahun Ajaran ${new Date().getFullYear()}/${new Date().getFullYear() + 1}</h2>
+          </div>
+          ${content}
+        </div>
+      `;
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (!app) return;
+
+      if (!isLoggedIn) {
+        app.innerHTML = renderLogin();
+      } else if (currentView === 'dashboard') {
+        app.innerHTML = renderDashboard();
+      } else if (currentView === 'rekap') {
+        app.innerHTML = renderRekap();
+      }
+    }
+
+    window.handleLogin = handleLogin;
+    window.logout = logout;
+    window.openAddModal = openAddModal;
+    window.closeAddModal = closeAddModal;
+    window.handleAddStudent = handleAddStudent;
+    window.showRekap = showRekap;
+    window.printRekap = printRekap;
+    window.backToDashboard = function() {
+      currentView = 'dashboard';
+      render();
+    };
+
+    async function onConfigChange(config) {
+      render();
+    }
+
+    if (window.elementSdk) {
+      window.elementSdk.init({
+        defaultConfig,
+        onConfigChange,
+        mapToCapabilities: (config) => ({
+          recolorables: [
+            {
+              get: () => config.primary_color || defaultConfig.primary_color,
+              set: (value) => {
+                config.primary_color = value;
+                window.elementSdk.setConfig({ primary_color: value });
+              }
+            },
+            {
+              get: () => config.secondary_color || defaultConfig.secondary_color,
+              set: (value) => {
+                config.secondary_color = value;
+                window.elementSdk.setConfig({ secondary_color: value });
+              }
+            },
+            {
+              get: () => config.surface_color || defaultConfig.surface_color,
+              set: (value) => {
+                config.surface_color = value;
+                window.elementSdk.setConfig({ surface_color: value });
+              }
+            },
+            {
+              get: () => config.text_color || defaultConfig.text_color,
+              set: (value) => {
+                config.text_color = value;
+                window.elementSdk.setConfig({ text_color: value });
+              }
+            },
+            {
+              get: () => config.accent_color || defaultConfig.accent_color,
+              set: (value) => {
+                config.accent_color = value;
+                window.elementSdk.setConfig({ accent_color: value });
+              }
+            }
+          ],
+          borderables: [],
+          fontEditable: {
+            get: () => config.font_family || defaultConfig.font_family,
+            set: (value) => {
+              config.font_family = value;
+              window.elementSdk.setConfig({ font_family: value });
+            }
+          },
+          fontSizeable: {
+            get: () => config.font_size || defaultConfig.font_size,
+            set: (value) => {
+              config.font_size = value;
+              window.elementSdk.setConfig({ font_size: value });
+            }
+          }
+        }),
+        mapToEditPanelValues: (config) => new Map([
+          ["school_name", config.school_name || defaultConfig.school_name],
+          ["department_name", config.department_name || defaultConfig.department_name],
+          ["teacher_kik", config.teacher_kik || defaultConfig.teacher_kik],
+          ["teacher_ddo3_gto", config.teacher_ddo3_gto || defaultConfig.teacher_ddo3_gto],
+          ["teacher_sassis", config.teacher_sassis || defaultConfig.teacher_sassis]
+        ])
+      });
+    }
+
+    init().then(() => render());
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9b8ac34d81615f60',t:'MTc2NzUyOTk5MS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
